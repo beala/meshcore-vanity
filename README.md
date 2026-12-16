@@ -14,7 +14,7 @@ All tables report medians of three runs in **millions of MeshCore prefix candida
 
 #### Ryzen 9 9950X · 16 cores, 32 threads
 
-| Threads | This project | MeshVanityKey release | MeshVanityKey tuned | Speedup over faster Rust build |
+| Threads | This project (M candidates/s) | MeshVanityKey release (M candidates/s) | MeshVanityKey tuned (M candidates/s) | Speedup over faster Rust build |
 | ---: | ---: | ---: | ---: | ---: |
 | 8 | 909.51 | 128.46 | 127.19 | 7.08× |
 | 16 | 1,643.42 | 244.02 | 240.54 | 6.73× |
@@ -24,7 +24,7 @@ Moving from 16 to 32 threads increased this project's throughput by **13.7%**. B
 
 #### Ryzen 7 PRO 8840U · 8 cores, 16 threads
 
-| Threads | This project | MeshVanityKey release | MeshVanityKey tuned | Speedup over faster Rust build |
+| Threads | This project (M candidates/s) | MeshVanityKey release (M candidates/s) | MeshVanityKey tuned (M candidates/s) | Speedup over faster Rust build |
 | ---: | ---: | ---: | ---: | ---: |
 | 1 | 68.39 | 11.08 | 11.31 | 6.05× |
 | 8 | 324.84 | 59.57 | 59.03 | 5.45× |
@@ -45,7 +45,7 @@ These commands perform real searches. A rare hit can create a private key file o
 
 ### Browser WASM
 
-| Comparison | Browser | This project | Other engine | Speedup |
+| Comparison | Browser | This project (M candidates/s) | Other engine (M candidates/s) | Speedup |
 | --- | --- | ---: | ---: | ---: |
 | MeshVanityKey | Chromium 156 | 50.53 | 15.06 | 3.36× |
 | MeshVanityKey | Firefox 159 | 41.50 | 11.02 | 3.77× |
