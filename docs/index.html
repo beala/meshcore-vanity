@@ -6,12 +6,14 @@
 <style>
 body{margin:10vh auto;padding:0 6%;max-width:42rem;background:#101923;color:#ebf2fd;font:17px/1.6 system-ui}
 h1{line-height:1.15} p{color:#bac8db}label{display:block}
-input,button,a[download]{font:inherit;padding:.5rem .8rem;border-radius:.45rem;border:1px solid #748395}
+input,button,a[download],summary{font:inherit;padding:.5rem .8rem;border-radius:.45rem;border:1px solid #748395}
 input{background:#172838;color:white;font-family:monospace;width:10ch}
-button,a[download]{background:#81e2c3;color:#122638;cursor:pointer}button:disabled{opacity:.55}
+button,a[download],summary{background:#81e2c3;color:#122638;cursor:pointer}button:disabled{opacity:.55}
 form{display:flex;flex-wrap:wrap;gap:1rem;align-items:end}
 output{display:block;margin:2rem 0;font-family:monospace;overflow-wrap:anywhere;color:#81e2c3}
 footer a{color:#81e2c3}
+details{margin:1rem 0}summary{display:inline-block;background:none;color:#81e2c3}
+details code{display:block;margin:1rem 0;padding:.6rem .8rem;border:1px solid #748395;border-radius:.45rem;background:#172838;font-family:monospace;overflow-wrap:anywhere;user-select:all}
 </style>
 <h1>MeshCore vanity search</h1>
 <p>Choose the first 1–8 hex digits of your public key. MeshCore excludes 00 and ff as the first byte. The search runs in this browser.</p>
@@ -22,7 +24,8 @@ footer a{color:#81e2c3}
 </form>
 <output aria-live="polite">Ready</output>
 <a hidden download="meshcore.key">Download private key</a>
-<p>Keep the 64-byte MeshCore key private. Your browser may save it in Downloads. Starting another search clears the previous download link.</p>
+<details hidden><summary>Show private key as hex</summary><code></code><button type="button">Copy hex</button></details>
+<p>Keep the 64-byte MeshCore key private. Your browser may save it in Downloads. MeshCore imports it as 128 hex characters. Starting another search clears the previous download link.</p>
 <footer><a href="meshcore-vanity.html" download>Download standalone HTML</a> · <a href="https://github.com/beala/meshcore-vanity" rel="noreferrer">Source code and CLI on GitHub</a></footer>
 <script type="module" src="main.js"></script>
 </html>

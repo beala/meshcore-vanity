@@ -1,5 +1,10 @@
 const get=s=>document.querySelector(s)
 const count=get('#threads'), field=get('#prefix'), button=get('button'), output=get('output'), link=get('a[download]')
+const reveal=get('details'), code=get('details code'), copy=get('details button')
+copy.onclick=async()=>{
+    try {await navigator.clipboard.writeText(code.textContent); copy.textContent='Copied'}
+    catch {getSelection().selectAllChildren(code); copy.textContent='Selected, copy manually'}
+}
 count.value=Math.min(64,navigator.hardwareConcurrency||4)
 let workers=[]
 function stop(msg) {
@@ -16,6 +21,10 @@ get('form').onsubmit=async e=>{
     if(/^(00|ff)/.test(prefix)) return stop('MeshCore excludes 00 and ff')
     if(!link.hidden) URL.revokeObjectURL(link.href)
     link.hidden=true
+    reveal.hidden=true
+    reveal.open=false
+    code.textContent=''
+    copy.textContent='Copy hex'
     const totals=Array(Number(count.value)).fill(0)
     const expected=16**prefix.length*(/^[0f]$/.test(prefix)?16/15:1)
     const start=performance.now()
@@ -34,8 +43,9 @@ get('form').onsubmit=async e=>{
                 if(data.key) {
                     stop('Public key '+data.pub)
                     link.href=URL.createObjectURL(new Blob([data.key]))
+                    code.textContent=Array.from(data.key,b=>b.toString(16).padStart(2,'0')).join('')
                     data.key.fill(0)
-                    link.hidden=false
+                    link.hidden=reveal.hidden=false
                     return
                 }
                 totals[i]=data.count

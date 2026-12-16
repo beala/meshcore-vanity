@@ -40,6 +40,8 @@ with TemporaryDirectory() as tmp, sync_playwright() as api:
         derived = ctypes.create_string_buffer(32)
         assert len(key) == 64 and sodium.crypto_scalarmult_ed25519_base_noclamp(derived, key[:32]) == 0
         assert derived.raw.hex() == public
+        page.click('summary')
+        assert page.locator('details code').inner_text() == key.hex()
         assert all(u == url or u.startswith('blob:') for u in requests), requests
         context.close()
         print(url.split(':')[0], 'passed search and export without external requests')
