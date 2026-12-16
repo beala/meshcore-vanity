@@ -2,7 +2,7 @@
 
 [Open the browser app](https://beala.github.io/meshcore-vanity/) to find a MeshCore identity whose public key starts with a chosen hex prefix. The browser runs the search locally using WebAssembly SIMD and Web Workers. No installation or account is required.
 
-Choose 1–8 hex digits in the browser. MeshCore excludes first bytes 00 and ff. Each additional hex digit increases the expected search time by roughly 16×. Lower the worker count to leave CPU capacity for other applications.
+Choose 1–8 hex digits in the browser. MeshCore excludes first bytes 00 and ff. Each additional hex digit increases the expected search time by roughly 16×. Lower the worker count to leave CPU capacity for other applications. Browsers without WebAssembly SIMD load a scalar build of the same code, at roughly half speed in Chromium, and the page shows a notice.
 
 ## Performance comparisons
 
@@ -80,7 +80,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory docs
 
 [docs/meshcore-vanity.html](docs/meshcore-vanity.html) bundles the page, worker and WebAssembly module, with the license notices in a trailing comment. Upload it to any static host under any path, or open it directly from disk. It makes no network requests. Run `make standalone` after changing anything in docs/ to regenerate it, and `make standalone-test` (needs the Python `playwright` package, Chromium and libsodium) to check a search and export from both `file://` and a served subdirectory.
 
-Use `make -B wasm` to rebuild with Git, GNU Make, Clang and wasm-ld. Run `make wasm-test` with Node.js 22, Python 3 and libsodium installed. The tests compare the four-lane multiplier with Python integers, projected public keys with libsodium, and temporary browser exports with their derived public keys.
+Use `make -B wasm` to rebuild both modules with Git, GNU Make, Clang and wasm-ld. Run `make wasm-test` with Node.js 22, Python 3 and libsodium installed. The tests compare the four-lane multiplier with Python integers, projected public keys with libsodium, and temporary browser exports with their derived public keys.
 
 ## Linux CLI
 

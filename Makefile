@@ -34,10 +34,14 @@ remote-avx:
 client-test: remote-avx
 	python3 tests/public_client.py
 
+WASM_BUILD = clang --target=wasm32 -O3 -flto -fwrapv -nostdlib -Ibuild/websrc $< build/websrc/fe.c build/websrc/ge.c -Wl,--no-entry,--export=init,--export=scan,--export=origin,--export=prefixes,--export=public_key -o $@
 .PHONY: wasm
-wasm: docs/walk.wasm
+wasm: docs/walk.wasm docs/walk-scalar.wasm
 docs/walk.wasm: web/walk.c web/field.h Makefile build/websrc/ge.c
-	clang --target=wasm32 -msimd128 -O3 -flto -fwrapv -nostdlib -Ibuild/websrc $< build/websrc/fe.c build/websrc/ge.c -Wl,--no-entry,--export=init,--export=scan,--export=origin,--export=prefixes,--export=public_key -o $@
+	$(WASM_BUILD) -msimd128
+# Fallback for browsers without WebAssembly SIMD.
+docs/walk-scalar.wasm: web/walk.c web/field.h Makefile build/websrc/ge.c
+	$(WASM_BUILD) -mcpu=mvp
 
 build/websrc/ge.c:
 	mkdir -p build/websrc
@@ -53,8 +57,11 @@ build/websrc/ge.c:
 .PHONY: wasm-test
 wasm-test: wasm
 	clang --target=wasm32 -msimd128 -O3 -flto -fwrapv -nostdlib -Ibuild/websrc tests/wasm_field.c -Wl,--no-entry,--export=inputs,--export=multiply -o build/field.wasm
-	python3 tests/wasm_field.py
-	python3 tests/wasm_check.py
+	clang --target=wasm32 -mcpu=mvp -O3 -flto -fwrapv -nostdlib -Ibuild/websrc tests/wasm_field.c -Wl,--no-entry,--export=inputs,--export=multiply -o build/field-scalar.wasm
+	python3 tests/wasm_field.py build/field.wasm
+	python3 tests/wasm_field.py build/field-scalar.wasm
+	python3 tests/wasm_check.py docs/walk.wasm
+	python3 tests/wasm_check.py docs/walk-scalar.wasm
 
 .PHONY: standalone
 standalone:

@@ -1,12 +1,12 @@
 """Compare every projected prefix against libsodium and verify ephemeral exports."""
-import ctypes, ctypes.util, subprocess
+import ctypes, ctypes.util, subprocess, sys
 sodium=ctypes.CDLL(ctypes.util.find_library('sodium'))
 assert sodium.sodium_init()>=0
 def node(js):
     return subprocess.check_output(['node','--input-type=module','-e',"""
         import {readFileSync} from 'node:fs'
         import {search} from './docs/search.mjs'
-        const {instance:{exports:w}}=await WebAssembly.instantiate(readFileSync('docs/walk.wasm'))
+        const {instance:{exports:w}}=await WebAssembly.instantiate(readFileSync('"""+sys.argv[1]+"""'))
         """+js])
 data=node("""
     const s=new Uint8Array(w.memory.buffer,w.origin(),32)
@@ -25,7 +25,7 @@ out=ctypes.create_string_buffer(32)
 for i in range(len(data)//4):
     assert sodium.crypto_scalarmult_ed25519_base_noclamp(out,((1<<254)+8*i).to_bytes(32,'little'))==0
     assert out.raw[:4]==data[4*i:4*i+4],i
-print(len(data)//4,'WASM prefixes matched libsodium')
+print(sys.argv[1],len(data)//4,'WASM prefixes matched libsodium')
 for prefix in ['0','f','dead','cafe1']:
     result=node("""
         const r=search(w,'"""+prefix+"""',()=>{})

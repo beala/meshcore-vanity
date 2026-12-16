@@ -2,6 +2,27 @@
 #include "field.h"
 enum { N = 2048 };
 
+#ifndef __wasm_bulk_memory__
+// The MVP fallback has no bulk memory instructions or libc.
+// Field structs are 16-byte aligned, so copy eight bytes at a time.
+__attribute__((no_builtin)) void *memcpy(void *d, const void *s, unsigned long n) {
+    unsigned char *o = d;
+    const unsigned char *i = s;
+    if ((((unsigned long)o | (unsigned long)i) & 7) == 0)
+        for (; n >= 8; n -= 8, o += 8, i += 8)
+            *(unsigned long long *)o = *(const unsigned long long *)i;
+    while (n--)
+        *o++ = *i++;
+    return d;
+}
+__attribute__((no_builtin)) void *memset(void *d, int c, unsigned long n) {
+    unsigned char *o = d;
+    while (n--)
+        *o++ = c;
+    return d;
+}
+#endif
+
 static struct {
     F u, v, duv;
 } table[N / 8];
@@ -117,13 +138,27 @@ int scan(unsigned mask, unsigned target) {
             q = (r.a[j] + q) >> (26 - j % 2);
         V low = r.a[0] + 19 * q + (r.a[1] << 26);
         int off = i / 2 * 4;
+#ifdef __wasm_simd128__
         if (i & 1)
             wasm_v128_store(words + N / 2 + off, (v128_t)low);
         else
             wasm_v128_store(words + N / 2 - off - 4,
                             wasm_i32x4_shuffle((v128_t)low, (v128_t)low, 3, 2, 1, 0));
+#else
+        for (int j = 0; j < 4; j++) {
+            if (i & 1)
+                words[N / 2 + off + j] = low[j];
+            else
+                words[N / 2 - off - 1 - j] = low[j];
+        }
+#endif
     }
     advance(&center, &stride);
+#ifndef __wasm_simd128__
+    for (int i = 0; i < N; i++)
+        if ((words[i] & 255) - 1u < 254u && (words[i] & mask) == target)
+            return i;
+#else
     for (int i = 0; i < N; i += 4) {
         v128_t a = wasm_v128_load(words + i);
         v128_t b = wasm_v128_and(a, wasm_i32x4_splat(255));
@@ -134,6 +169,7 @@ int scan(unsigned mask, unsigned target) {
         if (hits)
             return i + __builtin_ctz(hits);
     }
+#endif
     return N;
 }
 unsigned char *public_key(void) {

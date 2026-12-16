@@ -2,6 +2,7 @@
 import random
 import struct
 import subprocess
+import sys
 
 rng = random.Random(25519)
 p = 2**255-19
@@ -24,7 +25,7 @@ for i in range(0,len(cases),4):
             payload.extend(struct.pack('<4i',*(a[side][limb] for a in cases[i:i+4])))
 result = subprocess.check_output(['node','-e',"""
 const fs=require('fs')
-const w=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync('build/field.wasm'))).exports
+const w=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports
 const data=fs.readFileSync(0), mem=Buffer.from(w.memory.buffer,w.inputs(),320)
 const result=Buffer.alloc(data.length/2)
 for(let i=0;i<data.length;i+=320) {
@@ -33,9 +34,9 @@ for(let i=0;i<data.length;i+=320) {
     mem.copy(result,i/2,0,160)
 }
 process.stdout.write(result)
-"""],input=payload)
+""",sys.argv[1]],input=payload)
 for i,(a,b) in enumerate(cases):
     z=struct.unpack_from('<40i',result,(i//4)*160)[i%4::4]
     assert all(abs(x)<=m for x,m in zip(z,bounds)),(i,z)
     assert value(z)==value(a)*value(b)%p,i
-print(len(cases),'WASM lane products and carry bounds passed')
+print(sys.argv[1],len(cases),'WASM lane products and carry bounds passed')

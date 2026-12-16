@@ -1,6 +1,10 @@
 #pragma once
 #include "ge.h"
+// Without -msimd128 the generic vector types below lower to scalar code.
+// That build is the fallback for browsers without WebAssembly SIMD.
+#ifdef __wasm_simd128__
 #include <wasm_simd128.h>
+#endif
 
 // Four signed radix-2^25.5 field elements, one per SIMD lane.
 typedef int V __attribute__((vector_size(16)));
@@ -16,7 +20,11 @@ static void put(F *f, const fe a, int lane) {
 static F splat(const fe a) {
     F x;
     for (int i = 0; i < 10; i++)
+#ifdef __wasm_simd128__
         x.a[i] = (V)wasm_i32x4_splat(a[i]);
+#else
+        x.a[i] = (V){a[i], a[i], a[i], a[i]};
+#endif
     return x;
 }
 static void get(fe a, const F *f, int lane) {
@@ -36,8 +44,13 @@ static inline F sub(F a, F b) {
 
 #define INLINE static inline __attribute__((always_inline))
 INLINE L widen(V x, V y, int high) {
+#ifdef __wasm_simd128__
     return high ? (L)wasm_i64x2_extmul_high_i32x4((v128_t)x, (v128_t)y)
                 : (L)wasm_i64x2_extmul_low_i32x4((v128_t)x, (v128_t)y);
+#else
+    int o = high ? 2 : 0;
+    return (L){(long long)x[o] * y[o], (long long)x[o + 1] * y[o + 1]};
+#endif
 }
 
 // Write x = P(B) + 2^26 Q(B) with B=2^51, and similarly for y.
@@ -97,6 +110,10 @@ static __attribute__((noinline)) void mul(F *out, const F *x, const F *y) {
     }
 #pragma clang loop unroll(full)
     for (int i = 0; i < 10; i++)
+#ifdef __wasm_simd128__
         out->a[i] = (V)wasm_i32x4_shuffle((v128_t)lo[i], (v128_t)hi[i], 0, 2, 4, 6);
+#else
+        out->a[i] = __builtin_shufflevector((V)lo[i], (V)hi[i], 0, 2, 4, 6);
+#endif
 }
 #undef INLINE

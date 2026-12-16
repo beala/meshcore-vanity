@@ -19,13 +19,24 @@ with TemporaryDirectory() as tmp, sync_playwright() as api:
     server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=tmp))
     Thread(target=server.serve_forever, daemon=True).start()
     browser = api.chromium.launch(executable_path=shutil.which('chromium'), chromium_sandbox=True)
-    for url in [path.as_uri(), f'http://127.0.0.1:{server.server_port}/tools/meshcore/']:
+    urls = [path.as_uri(), f'http://127.0.0.1:{server.server_port}/tools/meshcore/']
+    # Pretend the browser rejects SIMD to exercise the scalar fallback.
+    # 'forced' pretends the browser rejects SIMD; 'checkbox' uses Advanced settings.
+    for url, mode in [(u, m) for u in urls for m in ('simd', 'forced', 'checkbox')]:
+        simd = mode != 'forced'
         context = browser.new_context(offline=url.startswith('file:'))
+        if not simd:
+            context.add_init_script('WebAssembly.validate = () => false')
         requests = []
         context.on('request', lambda req: requests.append(req.url))
         page = context.new_page()
         page.on('pageerror', lambda error: print(error))
         page.goto(url)
+        assert page.locator('#simd').is_visible() != simd
+        assert page.locator('#fallback').is_checked() != simd and page.locator('#fallback').is_disabled() != simd
+        if mode == 'checkbox':
+            page.click('#advanced summary')
+            page.check('#fallback')
         page.fill('#threads', '2')
         page.fill('#prefix', 'dead')
         page.click('button')
@@ -40,11 +51,11 @@ with TemporaryDirectory() as tmp, sync_playwright() as api:
         derived = ctypes.create_string_buffer(32)
         assert len(key) == 64 and sodium.crypto_scalarmult_ed25519_base_noclamp(derived, key[:32]) == 0
         assert derived.raw.hex() == public
-        page.click('summary')
-        assert page.locator('details code').inner_text() == key.hex()
+        page.click('#hex summary')
+        assert page.locator('#hex code').inner_text() == key.hex()
         assert all(u == url or u.startswith('blob:') for u in requests), requests
         context.close()
-        print(url.split(':')[0], 'passed search and export without external requests')
+        print(url.split(':')[0], mode, 'passed search and export without external requests')
     browser.close()
     server.shutdown()
     server.server_close()

@@ -28,10 +28,11 @@ worker = replace_once(read('worker.js'), "import {search} from './search.mjs'", 
 worker = replace_once(worker, 'export const hex', 'const hex')
 worker = replace_once(worker, 'export function search', 'function search')
 wasm = encode((docs / 'walk.wasm').read_bytes())
+scalar = encode((docs / 'walk-scalar.wasm').read_bytes())
 script = f"""const workerURL=URL.createObjectURL(new Blob([{json.dumps(worker)}],{{type:'text/javascript'}}))
-const wasm=Uint8Array.from(atob('{wasm}'),c=>c.charCodeAt(0))
+const bytes=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0)), wasm='{wasm}', scalar='{scalar}'
 """ + read('main.js')
-script = replace_once(script, "WebAssembly.compileStreaming(fetch('walk.wasm'))", "WebAssembly.compile(wasm)")
+script = replace_once(script, "WebAssembly.compileStreaming(fetch(fast?'walk.wasm':'walk-scalar.wasm'))", "WebAssembly.compile(bytes(fast?wasm:scalar))")
 script = replace_once(script, "new Worker('worker.js',{type:'module'})", "new Worker(workerURL)")
 if '</script' in script.lower():
     raise ValueError('Unsafe inline script delimiter')
