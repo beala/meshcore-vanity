@@ -6,19 +6,35 @@ Choose 1–8 hex digits in the browser. MeshCore excludes first bytes 00 and ff.
 
 ## Performance comparisons
 
-On a Ryzen 7 PRO 8840U, the fastest measured CPU configuration here reached **325 million candidates/s** with eight threads. The fastest [MeshVanityKey](https://github.com/h3lix1/MeshVanityKey/tree/7931bd26b78f584a68d45979aaea21d4937021a3) CPU configuration reached **64 million/s** with sixteen threads. Both use incremental Ed25519 walks and batch inversion. This project's x86 worker also uses eight-way AVX-512 IFMA multiplication and shares work between symmetric point pairs.
+On the **Ryzen 9 9950X**, this project reached **1.87 billion candidates/s** with 32 threads. The fastest [MeshVanityKey](https://github.com/h3lix1/MeshVanityKey/tree/7931bd26b78f584a68d45979aaea21d4937021a3) CPU result on that processor was **279 million/s**. On the **Ryzen 7 PRO 8840U**, the fastest results were **325 million/s** and **64 million/s**, respectively. Both use incremental Ed25519 walks and batch inversion. This project's x86 worker also uses eight-way AVX-512 IFMA multiplication and shares work between symmetric point pairs.
 
 All tables report medians of three runs in **millions of MeshCore prefix candidates per second**. A candidate is a prefix check. Only a match needs a complete identity for export. Different machines, background workloads and browser versions can change the results.
 
 ### Native CPU
 
-| Threads | This project | MeshVanityKey release | MeshVanityKey native | Speedup over faster Rust build |
+#### Ryzen 9 9950X · 16 cores, 32 threads
+
+| Threads | This project | MeshVanityKey release | MeshVanityKey tuned | Speedup over faster Rust build |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 909.51 | 128.46 | 127.19 | 7.08× |
+| 16 | 1,643.42 | 244.02 | 240.54 | 6.73× |
+| 32 | 1,869.15 | 279.09 | 272.93 | 6.70× |
+
+Moving from 16 to 32 threads increased this project's throughput by **13.7%**. Both CLIs ran directly on the processor. The timing excludes SSH setup and file transfer.
+
+#### Ryzen 7 PRO 8840U · 8 cores, 16 threads
+
+| Threads | This project | MeshVanityKey release | MeshVanityKey tuned | Speedup over faster Rust build |
 | ---: | ---: | ---: | ---: | ---: |
 | 1 | 68.39 | 11.08 | 11.31 | 6.05× |
 | 8 | 324.84 | 59.57 | 59.03 | 5.45× |
 | 16 | 311.46 | 63.92 | 62.78 | 4.87× |
 
-The CLI runs rotated through the three builds using prefix `deadbeefcafe`. Rates include process startup and use actual attempts divided by wall time. The Rust builds used `cargo build --release --locked` with and without `RUSTFLAGS="-C target-cpu=native"`. Different attempt caps kept durations comparable. For example, the eight-thread runs used these commands in the respective repositories.
+Moving from 8 to 16 threads reduced this project's throughput by **4.1%**. The two hardware threads on each physical core share execution resources. The best worker count depends on the processor and workload.
+
+#### How we measured
+
+The CLI runs rotated through the three builds using prefix `deadbeefcafe`. Rates include process startup and use actual attempts divided by wall time. The Rust builds used `cargo build --release --locked` with default settings and a second time with `-C target-cpu=znver5` on the 9950X or `-C target-cpu=native` on the 8840U. This project used public benchmark inputs on the 9950X and bounded searches on the 8840U. Different attempt caps kept durations comparable. On the 9950X, the eight-thread caps were 2^31 candidates here and 2^28 for MeshVanityKey. Both caps doubled for 16 and 32 threads. The eight-thread 8840U runs used these commands in the respective repositories.
 
 ```sh
 ./meshvanity --avx --threads 8 --prefix deadbeefcafe --limit 1073741824
@@ -36,7 +52,7 @@ These commands perform real searches. A rare hit can create a private key file o
 | [Gessaman](https://gessaman.com/mc-keygen/) | Chromium 156 | 41.63 | 5.40 | 7.71× |
 | Gessaman | Firefox 159 | 39.20 | 5.72 | 6.86× |
 
-Each row compares two engines in the same session. A common harness used 16 Web Workers, prefix `deadbeef` and three-second trials after warm-up. Rates exclude compilation and UI time. The MeshVanityKey comparison used a small wrapper around its [Rust Stepper](https://github.com/h3lix1/MeshVanityKey/blob/7931bd26b78f584a68d45979aaea21d4937021a3/src/stepper.rs) compiled with WASM SIMD enabled. The Gessaman comparison used its deployed WASM module in a separate session while a background backup was running.
+All browser measurements used the Ryzen 7 PRO 8840U. Each row compares two engines in the same session. A common harness used 16 Web Workers, prefix `deadbeef` and three-second trials after warm-up. Rates exclude compilation and UI time. The MeshVanityKey comparison used a small wrapper around its [Rust Stepper](https://github.com/h3lix1/MeshVanityKey/blob/7931bd26b78f584a68d45979aaea21d4937021a3/src/stepper.rs) compiled with WASM SIMD enabled. The Gessaman comparison used its deployed WASM module in a separate session while a background backup was running.
 
 ### Other hardware
 
