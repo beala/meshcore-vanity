@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""MeshCore v1.19 public-point search on QuadRF or AVX-512."""
+import argparse
+from collections import deque
+from contextlib import nullcontext
+import math
+import os
+from pathlib import Path
+import re
+import signal
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0,str(ROOT/'fpga'))
+from device import Board, Connection
+from remote import Remote
+
+def options():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--prefix',required=True)
+    backend = parser.add_mutually_exclusive_group(required=True)
+    backend.add_argument('--fpga',action='store_true')
+    backend.add_argument('--avx',action='store_true',help='local AVX-512 IFMA search')
+    backend.add_argument('--remote',metavar='USER@HOST',help='public point computation on an SSH host')
+    parser.add_argument('--threads',type=int,help='AVX threads (default 8 locally, 32 remotely)')
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--benchmark',type=int,metavar='COUNT',help='public inputs only, never save')
+    group.add_argument('--limit',type=int,metavar='COUNT',help='stop after this many raw candidates')
+    parser.add_argument('--output',type=Path,help='new 64-byte binary file outside the project')
+    args = parser.parse_args()
+    if args.remote is not None and (not args.remote or args.remote.startswith('-') or any(c.isspace() for c in args.remote)):
+        parser.error('expected an SSH login or host alias')
+    if args.fpga and not os.getenv('MESH_HOST'):
+        parser.error('set MESH_HOST to the board SSH login')
+    if args.threads is not None and (args.fpga or not 1<=args.threads<=(32 if args.remote else 256)):
+        parser.error('--threads requires --avx (1–256) or --remote (1–32)')
+    args.threads=args.threads or (32 if args.remote else min(8,len(os.sched_getaffinity(0))))
+    args.prefix = args.prefix.lower()
+    if not re.fullmatch('[a-f0-9]{1,64}',args.prefix) or args.prefix.startswith(('00','ff')):
+        parser.error('expected 1–64 hex digits without a 00 or ff first byte')
+    count = args.benchmark if args.benchmark is not None else args.limit
+    if count is not None and (count<32 or count%32 or count>2**60):
+        parser.error('count must be a positive multiple of 32 up to 2^60')
+    if args.benchmark and args.output:
+        parser.error('benchmark cannot save identities')
+    if len(args.prefix)==64:
+        import ctypes
+        from ctypes.util import find_library
+        sodium = ctypes.CDLL(find_library('sodium'))
+        if sodium.sodium_init()<0 or sodium.crypto_core_ed25519_is_valid_point(bytes.fromhex(args.prefix))!=1:
+            parser.error('invalid full Ed25519 public point')
+    if args.output is not None:
+        args.output = args.output.absolute()
+        if (not args.output.parent.is_dir() or args.output.parent.resolve().is_relative_to(ROOT)
+                or os.path.lexists(args.output)):
+            parser.error('choose a new file in an existing directory outside the project')
+    return args
+
+def exchange(proc,line):
+    print(line,file=proc.stdin,flush=True)
+    response = proc.stdout.readline().strip()
+    if not re.fullmatch('none|[a-f0-9]{64}',response):
+        raise RuntimeError('local verifier failed')
+    return response
+
+def initial_rate(args):
+    # Planning rates from local benchmarks. Cap thread scaling at the
+    # measured configuration until this run provides its own samples.
+    if args.fpga:
+        return 1_490_000
+    if args.remote:
+        return 1_866_000_000 * min(args.threads,32) / 32
+    return 371_000_000 * min(args.threads,8) / 8
+
+def duration(seconds):
+    if seconds < 1:
+        return '<1s'
+    if seconds < 60:
+        return f'{seconds:.1f}s'
+    minutes, sec = divmod(round(seconds),60)
+    hours, minute = divmod(minutes,60)
+    days, hour = divmod(hours,24)
+    if days >= 365:
+        return f'{days/365.25:.3g} years'
+    if days:
+        return f'{days}d {hour}h'
+    if hours:
+        return f'{hours}h {minute}m'
+    return f'{minutes}m {sec}s'
+
+def eta(probability,rate,remaining=None,benchmark=False):
+    if remaining == 0:
+        return 'ETA 0s'
+    if benchmark:
+        return f'Benchmark ETA {duration(remaining/rate)}'
+    # The geometric wait restarts after every miss. Only a fixed limit
+    # counts down. E[min(T,n)] = (1 - (1-p)^n) / p.
+    log_miss = math.log1p(-probability)
+    if remaining is not None:
+        expected = -math.expm1(remaining*log_miss)/probability
+        return (f'Mean ETA {duration(expected/rate)} to match or limit'
+                f'  limit in {duration(remaining/rate)}')
+    p90 = math.ceil(math.log(0.1)/log_miss)
+    return (f'Mean match ETA {duration(1/probability/rate)}'
+            f'  90% within {duration(p90/rate)}')
+
+def run(args):
+    bench = args.benchmark is not None
+    limit = args.benchmark if bench else args.limit
+    output = args.output or Path.home()/('meshcore-'+os.urandom(8).hex()+'.key')
+    probability = 16.0**-len(args.prefix)
+    if args.prefix in ('0','f'):
+        probability *= 15/16
+    count = cycles = matches = 0
+    board = remote = None
+    samples = deque(maxlen=6)
+    label=f'AVX-512 IFMA {args.threads} threads' if args.avx else 'QuadRF FPGA 105 MHz'
+    if args.remote:
+        label=f'Remote public AVX-512 {args.threads} threads'
+    binary='build/client' if args.remote else ('build/avx' if args.avx else 'build/worker')
+    command=[ROOT/binary,args.prefix,'-' if bench else output]
+    env=os.environ.copy()
+    if args.avx:
+        command.append(str(args.threads))
+        env.setdefault('OMP_PROC_BIND','spread')
+        env.setdefault('OMP_PLACES','cores')
+    print(f'{label}  prefix {args.prefix}  '+('public benchmark' if bench else 'search'),flush=True)
+    rate = initial_rate(args)
+    print(f'{eta(probability,rate,limit,bench)}  (estimated {rate:,.0f}/s, excluding setup and cleanup)',flush=True)
+    started = time.monotonic()
+    connection = Connection() if args.fpga else nullcontext()
+    with connection, subprocess.Popen(command,cwd=ROOT,env=env,
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,start_new_session=True) as worker:
+        try:
+            while limit is None or count<limit:
+                capacity=24576
+                if not args.fpga:
+                    capacity=8388608 if bench else min(8388608, max(256,16**min(len(args.prefix),8)//32))
+                batches=capacity if limit is None else min(capacity,(limit-count)//32)
+                if not args.fpga:
+                    if args.remote:
+                        public=exchange(worker,batches)
+                        if remote is None or time.monotonic()-opened>840:
+                            if remote: remote.close()
+                            remote=Remote(args.remote)
+                            opened=time.monotonic()
+                        answer=remote.job(public,args.prefix,batches*32,args.threads)
+                        print(answer,file=worker.stdin,flush=True)
+                    else:
+                        print(batches,file=worker.stdin,flush=True)
+                    fields=worker.stdout.readline().split()
+                    if len(fields)!=3:
+                        raise RuntimeError('AVX worker failed')
+                    result,found,ns=fields
+                    count+=batches*32
+                    cycles+=int(ns)
+                    matches+=int(found)
+                    compute_rate=count*1e9/cycles
+                else:
+                    public = exchange(worker,batches)
+                    if board and time.monotonic()-board.started>540:
+                        previous,board = board,None
+                        previous.close()
+                    if board is None:
+                        board = Board()
+                    n,hits,ticks,last = board.job(int.from_bytes(bytes.fromhex(public),'little'),args.prefix,batches)
+                    checks=' '.join(y.to_bytes(32,'little').hex() for y in last)
+                    result = exchange(worker,f'{n} {hits:096x} {checks}')
+                    count += n*32
+                    cycles += ticks
+                    matches += hits.bit_count() if len(args.prefix)<63 else int(result!='none')
+                    compute_rate=count*105e6/cycles
+                now = time.monotonic()
+                samples.append((now,count))
+                elapsed = now-started
+                # Omit the first job's connection and initialization overhead.
+                recent = ((count-samples[0][1])/(now-samples[0][0])
+                          if len(samples)>1 else compute_rate)
+                chance = -math.expm1(count*math.log1p(-probability))
+                remaining = None if limit is None else limit-count
+                estimate = ('ETA 0s' if result!='none' and not bench
+                            else eta(probability,recent,remaining,bench))
+                fields=[estimate, f'{elapsed:.1f}s', f'{count:,} raw', f'{recent:,.0f}/s recent',
+                        f'{count/elapsed:,.0f}/s avg', f'{compute_rate:,.0f}/s compute',
+                        f'P(hit) ≈ {chance:.4%}', f'matches {matches}']
+                if sys.stdout.isatty():
+                    # Keep a single refreshable line, prioritizing ETA and throughput.
+                    width=shutil.get_terminal_size().columns-1
+                    indices=[0]
+                    for index in (3,2,6,1,7,4,5):
+                        if len('  '.join(fields[i] for i in indices+[index]))<=width:
+                            indices.append(index)
+                    line='  '.join(fields[i] for i in sorted(indices))[:width]
+                    print('\r'+line.ljust(width),end='',flush=True)
+                else:
+                    print('  '.join(fields),flush=True)
+                if result!='none' and not bench:
+                    print(f'\nVerified public key {result}\nSaved {output}',flush=True)
+                    break
+        finally:
+            print(flush=True)
+            worker.stdin.close()
+            if remote: remote.close()
+            if board:
+                board.close()
+            if count:
+                print(f'{count:,} raw, {count/(time.monotonic()-started):,.0f}/s end to end')
+    if not bench and not matches:
+        print('No match within limit')
+        return 3
+    return 0
+
+if __name__=='__main__':
+    signal.signal(signal.SIGTERM,signal.default_int_handler)
+    try:
+        args = options()
+        if args.remote and not all((ROOT/'build'/f).is_file() for f in ('client','public-walk.tar.gz')):
+            raise RuntimeError('missing public build, run make remote-avx')
+        if args.avx and not (ROOT/'build/avx').is_file():
+            raise RuntimeError('missing AVX worker, run make avx')
+        if args.fpga and (not (ROOT/'build/worker').is_file() or not (ROOT/'build/top.svf').is_file()):
+            raise RuntimeError('missing verifier or FPGA image, see README.md')
+        sys.exit(run(args))
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as error:
+        print(error,file=sys.stderr)
+        sys.exit(1)

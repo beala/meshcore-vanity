@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'">
+<title>MeshCore vanity search</title>
+<style>
+body{margin:10vh auto;padding:0 6%;max-width:42rem;background:#101923;color:#ebf2fd;font:17px/1.6 system-ui}
+h1{line-height:1.15} p{color:#bac8db}label{display:block}
+input,button,a[download]{font:inherit;padding:.5rem .8rem;border-radius:.45rem;border:1px solid #748395}
+input{background:#172838;color:white;font-family:monospace;width:10ch}
+button,a[download]{background:#81e2c3;color:#122638;cursor:pointer}button:disabled{opacity:.55}
+form{display:flex;flex-wrap:wrap;gap:1rem;align-items:end}
+output{display:block;margin:2rem 0;font-family:monospace;overflow-wrap:anywhere;color:#81e2c3}
+footer a{color:#81e2c3}
+</style>
+<h1>MeshCore vanity search</h1>
+<p>Choose the first 1–8 hex digits of your public key. MeshCore excludes 00 and ff as the first byte. The search runs in this browser.</p>
+<form>
+<label>Prefix<br><input id="prefix" required pattern="[0-9a-fA-F]{1,8}" maxlength="8" value="deadbe"></label>
+<label>Workers<br><input id="threads" required type="number" min="1" max="64"></label>
+<button>Start search</button>
+</form>
+<output aria-live="polite">Ready</output>
+<a hidden download="meshcore.key">Download private key</a>
+<p>Keep the 64-byte MeshCore key private. Your browser may save it in Downloads. Starting another search clears the previous download link.</p>
+<footer><a href="https://github.com/beala/meshcore-vanity" rel="noreferrer">Source code and CLI on GitHub</a></footer>
+<script type="module" src="main.js"></script>
+</html>
