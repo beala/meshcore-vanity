@@ -4,6 +4,48 @@
 
 Choose 1–8 hex digits in the browser. MeshCore excludes first bytes 00 and ff. Each additional hex digit increases the expected search time by roughly 16×. Lower the worker count to leave CPU capacity for other applications.
 
+## Performance comparisons
+
+On a Ryzen 7 PRO 8840U, the fastest measured CPU configuration here reached **325 million candidates/s** with eight threads. The fastest [MeshVanityKey](https://github.com/h3lix1/MeshVanityKey/tree/7931bd26b78f584a68d45979aaea21d4937021a3) CPU configuration reached **64 million/s** with sixteen threads. Both use incremental Ed25519 walks and batch inversion. This project's x86 worker also uses eight-way AVX-512 IFMA multiplication and shares work between symmetric point pairs.
+
+All tables report medians of three runs in **millions of MeshCore prefix candidates per second**. A candidate is a prefix check. Only a match needs a complete identity for export. Different machines, background workloads and browser versions can change the results.
+
+### Native CPU
+
+| Threads | This project | MeshVanityKey release | MeshVanityKey native | Speedup over faster Rust build |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 68.39 | 11.08 | 11.31 | 6.05× |
+| 8 | 324.84 | 59.57 | 59.03 | 5.45× |
+| 16 | 311.46 | 63.92 | 62.78 | 4.87× |
+
+The CLI runs rotated through the three builds using prefix `deadbeefcafe`. Rates include process startup and use actual attempts divided by wall time. The Rust builds used `cargo build --release --locked` with and without `RUSTFLAGS="-C target-cpu=native"`. Different attempt caps kept durations comparable. For example, the eight-thread runs used these commands in the respective repositories.
+
+```sh
+./meshvanity --avx --threads 8 --prefix deadbeefcafe --limit 1073741824
+./target/release/mtvanitykey meshcore deadbeefcafe --cpu-only --threads 8 --max-attempts 134217728 --json
+```
+
+These commands perform real searches. A rare hit can create a private key file or print secret material. For public test inputs in this project use `--benchmark` in place of `--limit`.
+
+### Browser WASM
+
+| Comparison | Browser | This project | Other engine | Speedup |
+| --- | --- | ---: | ---: | ---: |
+| MeshVanityKey | Chromium 156 | 50.53 | 15.06 | 3.36× |
+| MeshVanityKey | Firefox 159 | 41.50 | 11.02 | 3.77× |
+| [Gessaman](https://gessaman.com/mc-keygen/) | Chromium 156 | 41.63 | 5.40 | 7.71× |
+| Gessaman | Firefox 159 | 39.20 | 5.72 | 6.86× |
+
+Each row compares two engines in the same session. A common harness used 16 Web Workers, prefix `deadbeef` and three-second trials after warm-up. Rates exclude compilation and UI time. The MeshVanityKey comparison used a small wrapper around its [Rust Stepper](https://github.com/h3lix1/MeshVanityKey/blob/7931bd26b78f584a68d45979aaea21d4937021a3/src/stepper.rs) compiled with WASM SIMD enabled. The Gessaman comparison used its deployed WASM module in a separate session while a background backup was running.
+
+### Other hardware
+
+An earlier 32-thread remote build on a Ryzen 9 9950X reached **1.88 billion/s** end to end over SSH. On the same machine, [Gessaman's Python CLI](https://github.com/agessaman/meshcore-keygen/tree/cb1b4ea06544d69f04552074184dc97c55e44c65) reached approximately **1.39 million/s** using 32 workers. That CLI hashes a fresh seed and derives a full public key per attempt. Its rate uses the requested count and may undercount extra work at batch boundaries. The Python and browser versions are separate implementations.
+
+The experimental QuadRF ECP5-25F ran at 105 MHz and measured **1.63 million/s** in the FPGA core, or **0.62 million/s** including setup and restoration for a 16,777,216-candidate job. This is a single board measurement.
+
+[MeshVanityKey also supports CUDA and Metal](https://github.com/h3lix1/MeshVanityKey/tree/7931bd26b78f584a68d45979aaea21d4937021a3#performance). Its authors report 10.1 billion/s for a whole eight-character MeshCore search on an RTX 5090. We did not test either GPU backend.
+
 ## Private keys
 
 The downloaded 64-byte file contains a clamped Ed25519 scalar and a signing nonce prefix in MeshCore's expanded private-key format. Keep it private. Do not import it as a seed or as a seed followed by a public key. Generate each identity with a fresh search. The search walks related scalars and discards the walk after a match.
@@ -57,4 +99,9 @@ MESH_HOST=user@board ./meshvanity --fpga --prefix dead --benchmark 1048576
 
 Symmetric Edwards point pairs share intermediate products. A batch inversion recovers affine coordinates, and prefix checks use the encoded y coordinate. The browser processes four field elements per SIMD vector and uses a Karatsuba split with 75 partial products per lane. The native worker uses eight AVX-512 lanes. Reported rates count candidate prefixes. Only hits require a complete private-key export.
 
-The WASM binary includes Ed25519 arithmetic by Orson Peters from the pinned MeshCore tree. See its [license notice](docs/ed25519-license.txt).
+## License
+
+This project's original code, including the browser app, CLI and FPGA design, is available under the [MIT License](LICENSE). Third-party code retains its own licenses and copyright notices.
+
+- The browser binary incorporates Orson Peters' Ed25519 arithmetic from MeshCore. Keep the [Ed25519 license](docs/ed25519-license.txt), [MeshCore MIT notice](docs/meshcore-license.txt) and [project MIT notice](docs/license.txt) with the static site.
+- Native builds fetch [MeshCore](https://github.com/meshcore-dev/MeshCore/tree/a2921870ce519bc05db29e1a8aa6d717ba19624c) and [Arduino Cryptography Library](https://github.com/rweather/arduinolibs/tree/61e84b220fc8dfe83c2e04716d0fa88cfaddadf6/libraries/Crypto). Keep the applicable upstream notices when redistributing compiled software, including any shared libraries packaged for remote execution.
