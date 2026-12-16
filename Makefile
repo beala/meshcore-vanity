@@ -55,3 +55,11 @@ wasm-test: wasm
 	clang --target=wasm32 -msimd128 -O3 -flto -fwrapv -nostdlib -Ibuild/websrc tests/wasm_field.c -Wl,--no-entry,--export=inputs,--export=multiply -o build/field.wasm
 	python3 tests/wasm_field.py
 	python3 tests/wasm_check.py
+
+.PHONY: standalone
+standalone:
+	python3 tools/standalone.py
+
+.PHONY: standalone-test
+standalone-test: standalone
+	python3 tests/standalone.py

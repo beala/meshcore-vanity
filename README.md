@@ -76,6 +76,10 @@ The checked-in docs directory is the complete static site. Run the following fro
 python3 -m http.server 8080 --bind 127.0.0.1 --directory docs
 ```
 
+### Single-file version
+
+[docs/meshcore-vanity.html](docs/meshcore-vanity.html) bundles the page, worker and WebAssembly module, with the license notices in a trailing comment. Upload it to any static host under any path, or open it directly from disk. It makes no network requests. Run `make standalone` after changing anything in docs/ to regenerate it, and `make standalone-test` (needs the Python `playwright` package, Chromium and libsodium) to check a search and export from both `file://` and a served subdirectory.
+
 Use `make -B wasm` to rebuild with Git, GNU Make, Clang and wasm-ld. Run `make wasm-test` with Node.js 22, Python 3 and libsodium installed. The tests compare the four-lane multiplier with Python integers, projected public keys with libsodium, and temporary browser exports with their derived public keys.
 
 ## Linux CLI
