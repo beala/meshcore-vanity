@@ -16,7 +16,7 @@ import time
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT/'fpga'))
 from device import Board, Connection
-from remote import Remote
+from remote import Remote, Target, board_login, config_path
 
 def options():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -24,20 +24,25 @@ def options():
     backend = parser.add_mutually_exclusive_group(required=True)
     backend.add_argument('--fpga',action='store_true')
     backend.add_argument('--avx',action='store_true',help='local AVX-512 IFMA search')
-    backend.add_argument('--remote',metavar='USER@HOST',help='public point computation on an SSH host')
-    parser.add_argument('--threads',type=int,help='AVX threads (default 8 locally, 32 remotely)')
+    backend.add_argument('--remote',metavar='ALIAS|USER@HOST',help='public point computation on an SSH host or a configured alias')
+    parser.add_argument('--threads',type=int,help='AVX threads (default 8 locally, else the alias setting or 32 remotely)')
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--benchmark',type=int,metavar='COUNT',help='public inputs only, never save')
     group.add_argument('--limit',type=int,metavar='COUNT',help='stop after this many raw candidates')
     parser.add_argument('--output',type=Path,help='new 64-byte binary file outside the project')
     args = parser.parse_args()
-    if args.remote is not None and (not args.remote or args.remote.startswith('-') or any(c.isspace() for c in args.remote)):
-        parser.error('expected an SSH login or host alias')
-    if args.fpga and not os.getenv('MESH_HOST'):
-        parser.error('set MESH_HOST to the board SSH login')
+    try:
+        if args.remote is not None:
+            args.remote = Target(args.remote)
+        if args.fpga and not board_login():
+            parser.error(f'set MESH_HOST or a [board] login in {config_path()}')
+    except ValueError as error:
+        parser.error(f'{error} (configuration {config_path()})')
     if args.threads is not None and (args.fpga or not 1<=args.threads<=(32 if args.remote else 256)):
         parser.error('--threads requires --avx (1–256) or --remote (1–32)')
-    args.threads=args.threads or (32 if args.remote else min(8,len(os.sched_getaffinity(0))))
+    args.threads=args.threads or (args.remote and args.remote.threads) or (32 if args.remote else min(8,len(os.sched_getaffinity(0))))
+    if not 1<=args.threads<=(32 if args.remote else 256):
+        parser.error('remote alias threads must be 1–32')
     args.prefix = args.prefix.lower()
     if not re.fullmatch('[a-f0-9]{1,64}',args.prefix) or args.prefix.startswith(('00','ff')):
         parser.error('expected 1–64 hex digits without a 00 or ff first byte')

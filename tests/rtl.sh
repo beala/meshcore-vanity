@@ -1,6 +1,9 @@
 #!/bin/bash
 set -eo pipefail
 cd "$(dirname "$0")/.."
+if ! command -v verilator >/dev/null && [[ -f ${OSS_CAD_SUITE:-/opt/oss-cad-suite}/environment ]]; then
+    source "${OSS_CAD_SUITE:-/opt/oss-cad-suite}/environment"
+fi
 mkdir -p build
 cd build
 python3 ../fpga/program.py

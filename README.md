@@ -102,18 +102,40 @@ make client-test
 ./meshvanity --remote user@compute --threads 16 --prefix deadbeef --benchmark 1073741824
 ```
 
-Substitute an SSH login or host alias configured for noninteractive authentication. The local x86-64 Linux build packages a temporary helper and runtime libraries. Use a trusted Linux host with compatible glibc, AVX-512 support, Bash, tar, GNU coreutils and executable temporary storage. The remote process receives public starting points, prefix and work counts. Private material stays local. The client verifies the returned hit and a checkpoint locally. A faulty host can still miss matches.
+Substitute an SSH login or a meshvanity alias, configured for noninteractive authentication.
+
+To save hosts, create `~/.config/meshvanity/config` (or point `MESHVANITY_CONFIG` at another file). It stays outside the checkout. A `--remote` value without a matching section is used as a plain SSH login. `wrap` is an optional command prefix run on the login host, for example to enter a Proxmox container. `threads` sets the alias default.
+
+```ini
+[remote fast]
+login = root@proxmox
+wrap = pct exec 100 --
+threads = 32
+
+[board]
+login = user@board
+```
+
+`./meshvanity --remote fast --prefix deadbeef` then runs the helper inside container 100. `tests/remote-speed.sh fast` times a fixed public workload on the same target. The local x86-64 Linux build packages a temporary helper and runtime libraries. Use a trusted Linux host with compatible glibc, AVX-512 support, Bash, tar, GNU coreutils and executable temporary storage. The remote process receives public starting points, prefix and work counts. Private material stays local. The client verifies the returned hit and a checkpoint locally. A faulty host can still miss matches.
 
 ### Experimental QuadRF FPGA
 
-`make rtl` runs Verilator tests without a board. Use a recent Verilator 5 on PATH. To synthesize the 105 MHz ECP5-25F design use OSS CAD Suite with Yosys, nextpnr-ecp5, ecppll and ecppack. Run `fpga/build.sh` locally or `fpga/build.sh --remote user@builder` over SSH. The script checks timing, SRAM instructions and a pinned image digest. Toolchain differences can produce a different digest. Only the reviewed image is accepted.
+`make rtl` runs Verilator tests without a board. Use a recent Verilator 5 on PATH. To synthesize the 105 MHz ECP5-25F design use OSS CAD Suite with Yosys, nextpnr-ecp5, ecppll and ecppack. Run `fpga/build.sh` locally or `fpga/build.sh --remote ALIAS|USER@HOST` over SSH. Add `FREQ_MHZ SEED` to sweep other placements; only the reviewed 105 MHz seed 11 image is copied to build/top.svf. Set `OSS_CAD_SUITE` if the suite is not on PATH or in /opt/oss-cad-suite. The script checks timing, SRAM instructions and a pinned image digest. Toolchain differences can produce a different digest. Only the reviewed image is accepted.
 
 The hardware backend targets a specific Raspberry Pi 5, DietPi and QuadRF configuration. Review the pin constraints, factory image hash, cooling, service names and scripts before use. The board needs noninteractive sudo for the staged script. A run temporarily stops the GUI, unloads the CSI module, changes active cooling and programs volatile FPGA SRAM. It checks TX is off, attempts factory restoration on exit and leaves flash, OTP and boot files untouched. If restoration is unconfirmed, reboot and verify factory operation.
 
 ```sh
 make
-MESH_HOST=user@board ./meshvanity --fpga --prefix dead --benchmark 1048576
+./meshvanity --fpga --prefix dead --benchmark 1048576   # board login from [board] or MESH_HOST
 ```
+
+## Development tools
+
+- `make profile` profiles FPGA microcode variants in Verilator, including the earlier design in fpga/v2.
+- `make board-test` and `tests/physical.sh` run hardware regressions on public inputs. They need the board login and, for the latter, an authenticated `MESH_SOCKET`.
+- `python3 tests/browser_bench.py` compares WASM engines in Chromium and Firefox. `--smoke` runs a quick search instead.
+- `python3 tests/gessaman_remote.py ALIAS|USER@HOST` repeats the Python CLI comparison on a remote host and needs root there.
+- gpu/ holds the Vulkan experiment described in its README.
 
 ## Implementation
 

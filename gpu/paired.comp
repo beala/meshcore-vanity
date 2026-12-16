@@ -1,0 +1,104 @@
+#version 450
+#extension GL_ARB_gpu_shader_int64 : require
+// Public-only experiment. Each invocation handles 32 symmetric pairs.
+layout(local_size_x=64) in;
+layout(std430,binding=0) buffer Data { uint words[]; };
+struct F { uint limb[10]; };
+const uint EVEN=67108863u, ODD=33554431u;
+uint maskAt(int i) { return (i&1)==0 ? EVEN : ODD; }
+uint widthAt(int i) { return (i&1)==0 ? 26u : 25u; }
+
+F norm(F a) {
+    for(int i=0;i<10;i++) {
+        uint carry=a.limb[i]>>widthAt(i);
+        a.limb[i]&=maskAt(i);
+        a.limb[(i+1)%10]+=i==9 ? carry*19u : carry;
+    }
+    return a;
+}
+F plus(F a,F b) {
+    for(int i=0;i<10;i++) a.limb[i]+=b.limb[i];
+    return norm(a);
+}
+F minus(F a,F b) {
+    for(int i=0;i<10;i++) a.limb[i]+=2u*maskAt(i)-(i==0?36u:0u)-b.limb[i];
+    return norm(a);
+}
+F mul(F a,F b) {
+    F result;
+    uint64_t carry=0;
+    // GEN_ROWS
+    carry=carry*19ul+result.limb[0];
+    result.limb[0]=uint(carry)&EVEN;
+    result.limb[1]+=uint(carry>>26);
+    return norm(result);
+}
+F squareN(F x,int n) {
+    for(int j=0;j<n;j++) x=mul(x,x);
+    return x;
+}
+uint low32(F y) {
+    y=norm(y);
+    bool reduce=y.limb[0]>=EVEN-18u;
+    for(int i=1;i<10;i++) reduce=reduce && y.limb[i]==maskAt(i);
+    return y.limb[0]+(y.limb[1]<<26)+(reduce?19u:0u);
+}
+F getF(uint off) {
+    F f;
+    for(int i=0;i<10;i++) f.limb[i]=words[off+uint(i)];
+    return f;
+}
+void storeF(uint off,F f,uint stride) {
+    for(int i=0;i<10;i++) words[off+uint(i)*stride]=f.limb[i];
+}
+F loadF(uint off,uint stride) {
+    F f;
+    for(int i=0;i<10;i++) f.limb[i]=words[off+uint(i)*stride];
+    return f;
+}
+void main() {
+    uint id=gl_GlobalInvocationID.x;
+    uint n=gl_NumWorkGroups.x*64u;
+    uint scratch=words[0],outputBase=words[1];
+    uint center=2u+(id/64u)*30u;
+    uint table=2u+(n/64u)*30u;
+    F x=getF(center),y=getF(center+10u),t=getF(center+20u);
+    F one;
+    for(int i=0;i<10;i++) one.limb[i]=i==0?1u:0u;
+    F product=one;
+    for(uint i=0;i<32u;i++) {
+        uint off=table+((id%64u)+64u*i)*30u;
+        F xx=mul(x,getF(off)),yy=mul(y,getF(off+10u)),tt=mul(t,getF(off+20u));
+        for(uint j=0;j<2u;j++) {
+            F num,den;
+            if(j==0u) { num=minus(yy,xx); den=plus(one,tt); }
+            else { num=plus(yy,xx); den=minus(one,tt); }
+            uint slot=scratch+id+(2u*i+j)*30u*n;
+            storeF(slot,num,n);
+            storeF(slot+10u*n,den,n);
+            storeF(slot+20u*n,product,n);
+            product=mul(product,den);
+        }
+    }
+    // 254 squarings and 11 multiplies for exponent 2^255 - 21.
+    F x2=mul(product,product);
+    F x9=mul(squareN(x2,2),product);
+    F x11=mul(x9,x2);
+    F t5=mul(mul(x11,x11),x9);
+    F t10=mul(squareN(t5,5),t5);
+    F t20=mul(squareN(t10,10),t10);
+    F t40=mul(squareN(t20,20),t20);
+    F t50=mul(squareN(t40,10),t10);
+    F t100=mul(squareN(t50,50),t50);
+    F t200=mul(squareN(t100,100),t100);
+    F t250=mul(squareN(t200,50),t50);
+    F inverse=mul(squareN(t250,5),x11);
+    for(int i=63;i>=0;i--) {
+        uint slot=scratch+id+uint(i)*30u*n;
+        F zi=mul(inverse,loadF(slot+20u*n,n));
+        inverse=mul(inverse,loadF(slot+10u*n,n));
+        uint k=(id%64u)+64u*(uint(i)/2u);
+        uint pos=(id/64u)*4096u+((i&1)==0?2047u-k:2048u+k);
+        words[outputBase+pos]=low32(mul(zi,loadF(slot,n)));
+    }
+}

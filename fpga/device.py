@@ -3,6 +3,9 @@ import os, subprocess, time, secrets, re, sys, select, signal
 from pathlib import Path
 from points import paired_commands
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from remote import board_login
+
 ROOT = Path(__file__).resolve().parents[1]
 
 class Board:
@@ -11,7 +14,10 @@ class Board:
         socket = os.environ.get('MESH_SOCKET')
         if socket:
             ssh += ['-S',socket]
-        ssh.extend(['--',os.environ['MESH_HOST']])
+        login = board_login()
+        if not login:
+            raise RuntimeError('set MESH_HOST or a [board] login in the meshvanity config')
+        ssh.extend(['--',login])
         path = '/tmp/meshvanity.'+secrets.token_hex(12)
         files = subprocess.check_output(['tar','cf','-','-C',str(ROOT/'fpga'),'on-pi.sh','probe.tcl',
                                          '-C',str(ROOT/'build'),'top.svf'])
@@ -96,7 +102,7 @@ class Connection:
         if not os.environ.get('MESH_SOCKET'):
             self.temp = tempfile.TemporaryDirectory(prefix='meshvanity-')
             socket = self.temp.name+'/pi'
-            self.host = os.environ['MESH_HOST']
+            self.host = board_login()
             subprocess.run(['ssh','-o','ConnectTimeout=8','-o','ControlPersist=60',
                             '-S',socket,'-M','-fN','--',self.host],check=True)
             os.environ['MESH_SOCKET'] = socket

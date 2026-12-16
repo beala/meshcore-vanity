@@ -1,3 +1,5 @@
 /build/
 *.key
 __pycache__/
+# Local notes, logs and host details. Never published.
+/notes/

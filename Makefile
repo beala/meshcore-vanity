@@ -1,5 +1,5 @@
 CXXFLAGS ?= -O3 -Wall -Wextra
-.PHONY: all test rtl
+.PHONY: all test rtl board-test profile
 all: build/meshvanity build/worker
 
 build/meshvanity: src/meshvanity.cpp src/reference.hpp
@@ -17,6 +17,13 @@ test: build/meshvanity
 
 rtl: build/worker
 	tests/rtl.sh
+
+# Needs the board login (MESH_HOST or [board] in the meshvanity config).
+board-test: build/worker
+	PYTHONPATH=fpga python3 tests/board.py
+
+profile:
+	tests/profile.sh
 .PHONY: avx
 avx:
 	BUILD_AVX=1 tests/compat.sh
@@ -33,6 +40,7 @@ remote-avx:
 .PHONY: client-test
 client-test: remote-avx
 	python3 tests/public_client.py
+	python3 tests/remote_alias.py
 
 WASM_BUILD = clang --target=wasm32 -O3 -flto -fwrapv -nostdlib -Ibuild/websrc $< build/websrc/fe.c build/websrc/ge.c -Wl,--no-entry,--export=init,--export=scan,--export=origin,--export=prefixes,--export=public_key -o $@
 .PHONY: wasm
@@ -62,6 +70,7 @@ wasm-test: wasm
 	python3 tests/wasm_field.py build/field-scalar.wasm
 	python3 tests/wasm_check.py docs/walk.wasm
 	python3 tests/wasm_check.py docs/walk-scalar.wasm
+	python3 tests/browser_bench.py --smoke
 
 .PHONY: standalone
 standalone:
